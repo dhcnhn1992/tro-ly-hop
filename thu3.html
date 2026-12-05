@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Thử trợ lý họp 3</title>
+<style>
+  :root { --bg:#0f1720; --card:#18232f; --ink:#e8eef4; --muted:#93a3b3; --line:#263443; --vi:#b9d7ff; --ok:#5cc28c; --bad:#ff7b72; --btn:#2f6fb3; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; padding:14px 14px 40px; }
+  h1 { font-size:1.1rem; margin:0 0 4px; }
+  .muted { color:var(--muted); font-size:.85rem; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:12px 0; }
+  select, button, input { font:inherit; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--ink); padding:10px 14px; }
+  input { width:100%; }
+  button.chinh { background:var(--btn); border-color:var(--btn); font-weight:600; min-width:140px; }
+  button.dung { background:#7a2a26; border-color:#7a2a26; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  .dong { background:var(--card); border-radius:10px; padding:9px 11px; margin:8px 0; }
+  .dong .vi { color:var(--vi); font-size:1.05rem; }
+  .dong .goc { font-size:.9rem; color:var(--muted); }
+  .dong .do { font-size:.72rem; color:var(--muted); font-family:ui-monospace, Consolas, monospace; }
+  details { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 11px; margin:10px 0; }
+  details label { display:block; margin:8px 0 4px; font-size:.85rem; color:var(--muted); }
+  #chandoan { font-family:ui-monospace, Consolas, monospace; font-size:.72rem; color:var(--muted); white-space:pre-wrap; background:#0b1118; border:1px solid var(--line); border-radius:8px; padding:8px; margin-top:16px; max-height:40vh; overflow:auto; }
+</style>
+</head>
+<body>
+  <h1>Thử trợ lý họp · lần 3 (Whisper + Claude)</h1>
+  <div class="muted">Thu âm từng đoạn 5 giây, máy chủ Cloudflare chép lời rồi dịch. Chữ hiện chậm hơn lời nói khoảng 5–7 giây.</div>
+
+  <details id="caidat">
+    <summary>Cài đặt máy chủ (nhập một lần, máy này tự nhớ)</summary>
+    <label for="url">Link máy chủ Cloudflare (…workers.dev)</label>
+    <input id="url" type="url" autocomplete="off" placeholder="https://tro-ly-hop.<ten>.workers.dev">
+    <label for="ma">Mã bí mật (MA_TRANG)</label>
+    <input id="ma" type="password" autocomplete="off">
+    <div class="row"><button id="luu" type="button">Lưu và kiểm</button><button id="xoa" type="button">Quên trên máy này</button></div>
+  </details>
+
+  <div class="row">
+    <label for="ngon" class="muted">Nghe:</label>
+    <select id="ngon">
+      <option value="zh">Tiếng Trung</option>
+      <option value="en">Tiếng Anh</option>
+    </select>
+    <label for="dodai" class="muted">Đoạn:</label>
+    <select id="dodai">
+      <option value="4">4 giây</option>
+      <option value="5" selected>5 giây</option>
+      <option value="7">7 giây</option>
+    </select>
+  </div>
+  <div class="row">
+    <button id="nut" class="chinh" type="button">🎙 Bắt đầu nghe</button>
+    <button id="thudich" type="button">Thử dịch 1 câu</button>
+  </div>
+  <div>Trạng thái: <span id="tt">chưa nghe</span></div>
+  <div id="ds"></div>
+  <div id="chandoan"></div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var cd = $('chandoan'), tt = $('tt'), nut = $('nut'), ds = $('ds');
+  var dangNghe = false, luong = null, mr = null, hen = null, stt = 0, truoc = '', tongMs = 0, soCau = 0;
+
+  function ghi(s) { cd.textContent = new Date().toLocaleTimeString() + '  ' + s + '\n' + cd.textContent; }
+  function dat(s, lop) { tt.textContent = s; tt.className = lop || ''; }
+  function doc(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function viet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} }
+
+  $('url').value = doc('tlh3_url'); $('ma').value = doc('tlh3_ma');
+  if (!doc('tlh3_url') || !doc('tlh3_ma')) $('caidat').open = true;
+  ghi('Trình duyệt: ' + navigator.userAgent);
+  ghi('Có MediaRecorder: ' + (window.MediaRecorder ? 'CÓ' : 'KHÔNG'));
+  var KIEU = '';
+  ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].some(function (k) {
+    if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(k)) { KIEU = k; return true; }
+  });
+  ghi('Kiểu thu âm: ' + (KIEU || 'mặc định'));
+
+  function goc() { return doc('tlh3_url').replace(/\/+$/, ''); }
+  function goi(duong, than, kieu) {
+    var h = { 'X-Ma': doc('tlh3_ma'), 'X-Ngon': $('ngon').value, 'X-Truoc': encodeURIComponent(truoc) };
+    if (kieu) h['Content-Type'] = kieu;
+    return fetch(goc() + duong, { method: 'POST', headers: h, body: than })
+      .then(function (r) { return r.json(); })
+      .catch(function (e) { return { loi: 'Không gọi được máy chủ: ' + e.message }; });
+  }
+
+  $('luu').addEventListener('click', function () {
+    viet('tlh3_url', $('url').value.trim()); viet('tlh3_ma', $('ma').value);
+    goi('/kiem', '{}', 'text/plain').then(function (r) {
+      if (r.ok) { ghi('Kiểm máy chủ: ĐẠT · Workers AI ' + (r.coAI ? 'CÓ' : 'THIẾU') + ' · khóa Claude ' + (r.coKhoa ? 'CÓ' : 'THIẾU')); $('caidat').open = false; }
+      else ghi('Kiểm máy chủ: LỖI – ' + r.loi);
+    });
+  });
+  $('xoa').addEventListener('click', function () { viet('tlh3_url', ''); viet('tlh3_ma', ''); $('url').value = ''; $('ma').value = ''; ghi('Đã quên link và mã.'); });
+
+  function oMoi(so) {
+    var d = document.createElement('div'); d.className = 'dong'; d.dataset.so = so;
+    d.innerHTML = '<div class="vi">… đang nghe đoạn ' + so + '</div><div class="goc"></div><div class="do"></div>';
+    // Giữ thứ tự: đoạn mới nhất trên cùng.
+    ds.insertBefore(d, ds.firstChild);
+    return d;
+  }
+
+  function guiDoan(blob, so, t0) {
+    var o = oMoi(so);
+    goi('/nghe', blob, blob.type || KIEU || 'application/octet-stream').then(function (r) {
+      var tong = Date.now() - t0;
+      if (r.loi) { o.querySelector('.vi').textContent = 'Lỗi: ' + r.loi; o.querySelector('.vi').className = 'vi bad'; ghi('đoạn ' + so + ' lỗi: ' + r.loi); return; }
+      if (!r.chu) { o.remove(); ghi('đoạn ' + so + ': im lặng (' + (r.msNghe || 0) + ' ms)'); return; }
+      o.querySelector('.vi').textContent = r.vi || ('(chưa dịch: ' + (r.loi || '') + ')');
+      o.querySelector('.goc').textContent = r.chu;
+      soCau++; tongMs += tong;
+      o.querySelector('.do').textContent = 'nghe ' + r.msNghe + ' ms · dịch ' + r.msDich + ' ms · tính từ hết đoạn ' + tong + ' ms · TB ' + Math.round(tongMs / soCau) + ' ms · ' + r.kb + ' KB';
+      truoc = (truoc + r.chu).slice(-200);
+    });
+  }
+
+  function batDauDoan() {
+    if (!dangNghe) return;
+    var so = ++stt, phan = [];
+    try { mr = KIEU ? new MediaRecorder(luong, { mimeType: KIEU }) : new MediaRecorder(luong); }
+    catch (e) { ghi('MediaRecorder lỗi: ' + e.message); dung(); return; }
+    mr.ondataavailable = function (e) { if (e.data && e.data.size) phan.push(e.data); };
+    mr.onstop = function () {
+      var t0 = Date.now();
+      batDauDoan(); // thu đoạn sau ngay, khoảng hở rất ngắn
+      if (phan.length) guiDoan(new Blob(phan, { type: phan[0].type || KIEU }), so, t0);
+    };
+    mr.onerror = function (e) { ghi('ghi âm lỗi: ' + (e.error && e.error.name)); };
+    mr.start();
+    hen = setTimeout(function () { if (mr && mr.state === 'recording') mr.stop(); }, parseInt($('dodai').value, 10) * 1000);
+  }
+
+  function dung() {
+    dangNghe = false; clearTimeout(hen);
+    try { if (mr && mr.state === 'recording') mr.stop(); } catch (x) {}
+    if (luong) { luong.getTracks().forEach(function (t) { t.stop(); }); luong = null; }
+    nut.textContent = '🎙 Bắt đầu nghe'; nut.className = 'chinh'; dat('đã dừng');
+  }
+
+  nut.addEventListener('click', function () {
+    if (dangNghe) { dung(); return; }
+    if (!goc()) { ghi('Chưa cài máy chủ.'); $('caidat').open = true; return; }
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } })
+      .then(function (s) {
+        luong = s; dangNghe = true; truoc = '';
+        nut.textContent = '■ Dừng'; nut.className = 'chinh dung'; dat('đang nghe', 'ok');
+        ghi('Bắt đầu thu âm, đoạn ' + $('dodai').value + ' giây');
+        batDauDoan();
+      })
+      .catch(function (e) { ghi('Micro BỊ TỪ CHỐI – ' + e.name + ' ' + e.message); dat('micro bị chặn', 'bad'); });
+  });
+
+  $('thudich').addEventListener('click', function () {
+    var o = oMoi('thử'), t0 = Date.now();
+    goi('/dich', JSON.stringify({ cau: '我们先测试，然后再检查包装有没有坏的。' }), 'text/plain').then(function (r) {
+      o.querySelector('.vi').textContent = r.vi || ('Lỗi: ' + r.loi);
+      o.querySelector('.goc').textContent = '我们先测试，然后再检查包装有没有坏的。';
+      o.querySelector('.do').textContent = 'dịch ' + r.msDich + ' ms · cả vòng ' + (Date.now() - t0) + ' ms';
+    });
+  });
+})();
+</script>
+</body>
+</html>
