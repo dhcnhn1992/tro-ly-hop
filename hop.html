@@ -136,16 +136,22 @@
   try { buoi = JSON.parse(doc('tlh1_buoi')) || buoi; } catch (e) {}
   function luuBuoi() { viet('tlh1_buoi', JSON.stringify(buoi)); $('tien').textContent = '$' + buoi.usd.toFixed(3); $('soDong').textContent = buoi.dong.length + ' câu'; }
 
-  $('url').value = doc('tlh1_url') || doc('tlh3_url'); $('ma').value = doc('tlh1_ma') || doc('tlh3_ma');
+  // Máy đã nhớ link, mã của trang thử lần 3 thì dùng luôn (lỗi 05/12: ô có chữ nhưng chưa lưu, gọi nhầm vào github.io).
+  if (!doc('tlh1_url') && doc('tlh3_url')) viet('tlh1_url', doc('tlh3_url'));
+  if (!doc('tlh1_ma') && doc('tlh3_ma')) viet('tlh1_ma', doc('tlh3_ma'));
+  $('url').value = doc('tlh1_url'); $('ma').value = doc('tlh1_ma');
   if (doc('tlh1_goi_ten')) $('tenGoi').textContent = 'Đã nạp: ' + doc('tlh1_goi_ten') + ' (' + Math.round(doc('tlh1_goi').length / 1000) + ' nghìn ký tự)';
   if (!$('url').value || !$('ma').value) $('caidat').open = true;
   buoi.dong.forEach(veDong); luuBuoi();
 
   function goi(duong, than, kieu) {
+    var goc = doc('tlh1_url').replace(/\/+$/, '');
+    if (!/^https:\/\//.test(goc) || !doc('tlh1_ma')) { $('caidat').open = true; return Promise.resolve({ loi: 'Chưa cài máy chủ: mở Cài đặt, dán link máy chủ và mã, bấm Lưu và kiểm.' }); }
     var h = { 'X-Ma': doc('tlh1_ma'), 'X-Ngon': $('ngon').value, 'X-Truoc': encodeURIComponent(loiTruoc()) };
     if (kieu) h['Content-Type'] = kieu;
-    return fetch(doc('tlh1_url').replace(/\/+$/, '') + duong, { method: 'POST', headers: h, body: than })
-      .then(function (r) { return r.json(); })
+    return fetch(goc + duong, { method: 'POST', headers: h, body: than })
+      .then(function (r) { return r.text(); })
+      .then(function (t) { try { return JSON.parse(t); } catch (e) { return { loi: 'Máy chủ trả về không phải JSON: ' + t.slice(0, 80) }; } })
       .catch(function (e) { return { loi: 'Không gọi được máy chủ: ' + e.message }; });
   }
   function loiTruoc() {
