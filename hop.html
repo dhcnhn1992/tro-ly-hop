@@ -78,7 +78,12 @@
     <div id="tenGoi" class="ask">Chưa nạp gói hồ sơ</div>
     <label for="tran">Trần chi phí mỗi buổi (USD)</label>
     <select id="tran"><option>3</option><option selected>5</option><option>8</option></select>
-    <div class="row"><button class="nut" id="taiVe" type="button">Tải bản chép (.md)</button><button class="nut" id="moi" type="button">Bắt đầu buổi mới</button></div>
+    <label for="urlDrive">Link lưu Drive (Apps Script …/exec)</label>
+    <input id="urlDrive" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec">
+    <label for="maDrive">Mã của Apps Script (MA_TRANG bên Apps Script)</label>
+    <input id="maDrive" type="password" autocomplete="off">
+    <div class="ask">Bản chép tự lưu vào Drive (thư mục 00_TRO-LY-HOP_Ban-chep_CAM-XOA) mỗi 5 phút và khi bấm Dừng.</div>
+    <div class="row"><button class="nut" id="luuDrive" type="button">Lưu vào Drive ngay</button><button class="nut" id="taiVe" type="button">Tải bản chép (.md)</button><button class="nut" id="moi" type="button">Bắt đầu buổi mới</button></div>
     <div id="cd"></div>
   </details>
 
@@ -173,15 +178,37 @@
     buoi = { bat_dau: '', dong: [], usd: 0 }; $('feed').innerHTML = ''; luuBuoi(); ghi('Đã mở buổi mới.');
   });
   function confirmNhe() { var b = $('moi'); if (b.dataset.hoi) { delete b.dataset.hoi; b.textContent = 'Bắt đầu buổi mới'; return true; } b.dataset.hoi = '1'; b.textContent = 'Bấm lần nữa để xóa bản chép trên máy'; return false; }
-  $('taiVe').addEventListener('click', function () {
+  function banChep() {
     var md = '# Bản chép trợ lý họp · ' + (buoi.bat_dau || '') + (doc('tlh1_goi_ten') ? ' · ' + doc('tlh1_goi_ten') : '') + '\n\n';
     buoi.dong.forEach(function (d) { md += '- ' + d.gio + ' · ' + (d.ai === 'thay' ? 'Thầy Tùng' : 'Đối tác') + ' · ' + d.src + (d.vi ? '\n  - VI: ' + d.vi : '') + '\n'; });
     md += '\nChi phí Claude ước tính: $' + buoi.usd.toFixed(3) + ' (chưa gồm Whisper trên Cloudflare)\n';
+    return md;
+  }
+  function tenTep() { return 'tro-ly-hop_' + ((buoi.bat_dau || '').replace(/[^0-9]/g, '').slice(0, 12) || 'buoi') + '.md'; }
+  $('taiVe').addEventListener('click', function () {
     var a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
-    a.download = 'tro-ly-hop_' + (buoi.bat_dau || 'buoi').replace(/[^0-9]/g, '').slice(0, 12) + '.md';
-    a.click();
+    a.href = URL.createObjectURL(new Blob([banChep()], { type: 'text/markdown' }));
+    a.download = tenTep(); a.click();
   });
+
+  // Lưu Drive qua Apps Script (dùng lại link và mã của trang thử lần 2 nếu máy đã nhớ).
+  $('urlDrive').value = doc('tlh_url'); $('maDrive').value = doc('tlh_ma');
+  var lanLuuCuoi = 0, soDongDaLuu = -1;
+  function luuDrive(lyDo) {
+    viet('tlh_url', $('urlDrive').value.trim()); viet('tlh_ma', $('maDrive').value);
+    if (!doc('tlh_url') || !doc('tlh_ma')) { if (lyDo === 'tay') ghi('Chưa có link hoặc mã Apps Script để lưu Drive.'); return; }
+    if (!buoi.dong.length) { if (lyDo === 'tay') ghi('Chưa có câu nào để lưu.'); return; }
+    if (lyDo !== 'tay' && buoi.dong.length === soDongDaLuu) return;
+    var n = buoi.dong.length;
+    fetch(doc('tlh_url'), { method: 'POST', body: JSON.stringify({ viec: 'luu', ma: doc('tlh_ma'), ten: tenTep(), noiDung: banChep() }), redirect: 'follow' })
+      .then(function (r) { return r.text(); })
+      .then(function (t) { var o = {}; try { o = JSON.parse(t); } catch (e) { o = { loi: 'Apps Script trả về không phải JSON: ' + t.slice(0, 80) }; }
+        if (o.ok) { soDongDaLuu = n; lanLuuCuoi = Date.now(); ghi('Đã lưu Drive (' + lyDo + '): ' + o.ten + ' · ' + o.kb + ' KB'); }
+        else ghi('Lưu Drive LỖI: ' + o.loi); })
+      .catch(function (e) { ghi('Lưu Drive LỖI: ' + e.message); });
+  }
+  $('luuDrive').addEventListener('click', function () { luuDrive('tay'); });
+  setInterval(function () { if (dangNghe && Date.now() - lanLuuCuoi > 5 * 60000) luuDrive('5 phút'); }, 30000);
 
   function veDong(d) {
     var el = document.createElement('div');
@@ -248,6 +275,8 @@
     if (khoaMan) { try { khoaMan.release(); } catch (x) {} khoaMan = null; }
     $('nut').textContent = '🎙 Bắt đầu'; $('nut').className = 'nut chinh';
     $('trang').textContent = 'Đã dừng'; $('trang').className = 'tat';
+    // Chờ các đoạn đang dịch về rồi mới lưu.
+    setTimeout(function () { luuDrive('khi dừng'); }, 12000);
   }
 
   $('nut').addEventListener('click', function () {
