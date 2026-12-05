@@ -63,7 +63,7 @@
 <body>
   <div class="bar">
     <span id="trang" class="tat">Chưa nghe</span>
-    <span><span id="tien">$0.000</span> · <span id="soDong">0 câu</span> · bản 1.0.0</span>
+    <span><span id="tien">$0.000</span> · <span id="soDong">0 câu</span> · bản 1.0.1</span>
   </div>
 
   <details id="caidat">
@@ -110,6 +110,7 @@
       <div><div class="ask">Đối tác vừa hỏi</div><div class="askq" id="cHoiVi"></div><div class="askg" id="cHoiGoc"></div></div>
       <div class="big" id="cEn">…</div>
       <div class="bignghia" id="cVi"></div>
+      <div id="cKhac" style="display:grid;gap:8px"></div>
       <div class="guard an" id="cLuuY"></div>
       <div class="chips">
         <button class="chip" type="button" data-kieu="ngan">Ngắn hơn</button>
@@ -231,19 +232,50 @@
   var KIEU = '';
   ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].some(function (k) { if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(k)) { KIEU = k; return true; } });
 
+  /* Cắt đoạn theo quãng nghỉ (bản 1.0.1; thử 05/12: cắt cứng 5 giây làm đứt câu, Whisper đoán sai chữ).
+     Đo âm lượng liên tục; đoạn kết thúc khi người nói ngừng NGHI_MS sau ít nhất TOI_THIEU_MS,
+     hoặc khi dài quá TOI_DA_MS. Đoạn không có tiếng nói thì bỏ, không gửi (đỡ chữ bịa). Đổi đoạn rơi vào lúc im nên không mất chữ. */
+  var NGHI_MS = 650, TOI_THIEU_MS = 2500, TOI_DA_MS = 14000;
+  var actx = null, phanTich = null, nen = 0.004, coTieng = false, imTu = 0, batDauLuc = 0, doAm = null;
+  function moDoAm() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      actx = new AC(); if (actx.state === 'suspended') actx.resume();
+      var src = actx.createMediaStreamSource(luong);
+      phanTich = actx.createAnalyser(); phanTich.fftSize = 1024; src.connect(phanTich);
+    } catch (e) { ghi('Không đo được âm lượng, dùng cắt 7 giây: ' + e.message); phanTich = null; }
+  }
+  function amLuong() {
+    var a = new Float32Array(phanTich.fftSize); phanTich.getFloatTimeDomainData(a);
+    var s = 0; for (var i = 0; i < a.length; i++) s += a[i] * a[i];
+    return Math.sqrt(s / a.length);
+  }
   function batDauDoan() {
     if (!dangNghe) return;
-    var so = ++stt, phan = [];
+    var so = ++stt, phan = [], coTiengDoan = false;
     try { mr = KIEU ? new MediaRecorder(luong, { mimeType: KIEU }) : new MediaRecorder(luong); }
     catch (e) { ghi('Ghi âm lỗi: ' + e.message); dung(); return; }
     mr.ondataavailable = function (e) { if (e.data && e.data.size) phan.push(e.data); };
     mr.onstop = function () {
+      var guiDi = phan.length && (coTiengDoan || !phanTich);
       batDauDoan();
-      if (phan.length) { hangDoi.push({ so: so, blob: new Blob(phan, { type: phan[0].type || KIEU }), t: Date.now() }); bomHang(); }
-      else choHien[so] = null, hienTheoThuTu();
+      if (guiDi) { hangDoi.push({ so: so, blob: new Blob(phan, { type: phan[0].type || KIEU }), t: Date.now() }); bomHang(); }
+      else { choHien[so] = null; hienTheoThuTu(); }
     };
-    mr.start();
-    hen = setTimeout(function () { if (mr && mr.state === 'recording') mr.stop(); }, DO_DAI);
+    mr.start(); batDauLuc = Date.now(); coTieng = false; imTu = Date.now();
+    clearInterval(doAm); clearTimeout(hen);
+    if (!phanTich) { hen = setTimeout(function () { if (mr.state === 'recording') mr.stop(); }, 7000); return; }
+    doAm = setInterval(function () {
+      if (!mr || mr.state !== 'recording') return;
+      var v = amLuong(), bayGio = Date.now(), dai = bayGio - batDauLuc;
+      var nguong = Math.max(0.012, nen * 3);
+      if (v > nguong) { coTieng = true; coTiengDoan = true; imTu = bayGio; }
+      else nen = nen * 0.97 + v * 0.03; // nền ồn tự thích nghi, chỉ cập nhật lúc im
+      var imDai = bayGio - imTu;
+      if ((coTieng && dai >= TOI_THIEU_MS && imDai >= NGHI_MS) || dai >= TOI_DA_MS || (!coTieng && dai >= 10000)) {
+        clearInterval(doAm); mr.stop();
+      }
+    }, 50);
   }
 
   function bomHang() {
@@ -275,7 +307,8 @@
   }
 
   function dung() {
-    dangNghe = false; clearTimeout(hen);
+    dangNghe = false; clearTimeout(hen); clearInterval(doAm);
+    if (actx) { try { actx.close(); } catch (x) {} actx = null; phanTich = null; }
     try { if (mr && mr.state === 'recording') mr.stop(); } catch (x) {}
     if (luong) { luong.getTracks().forEach(function (t) { t.stop(); }); luong = null; }
     if (khoaMan) { try { khoaMan.release(); } catch (x) {} khoaMan = null; }
@@ -295,6 +328,7 @@
       $('nut').textContent = '■ Dừng'; $('nut').className = 'nut chinh dung';
       $('trang').textContent = 'Đang nghe · ' + gio(); $('trang').className = 'live';
       if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (k) { khoaMan = k; }).catch(function () {});
+      moDoAm();
       batDauDoan();
     }).catch(function (e) { ghi('Micro bị từ chối: ' + e.name); $('trang').textContent = 'Micro bị chặn'; });
   });
@@ -304,7 +338,7 @@
   });
 
   /* ---------- Gợi ý (A) và câu trả lời chữ to (C) ---------- */
-  var henThuong = null, soDongTuGoiY = 0, cauTraLoi = '', dangGoiY = false, hoiHienTai = null;
+  var henThuong = null, soDongTuGoiY = 0, cauTraLoi = '', dangGoiY = false, hoiHienTai = null, daGoiY = [];
   function henGoiYThuong() {
     soDongTuGoiY++;
     if (soDongTuGoiY < 3) return; // khoảng 3 câu đối tác mới gợi ý một lần, cho đỡ tốn
@@ -318,18 +352,34 @@
     if (laC) {
       if (cauHoi) { hoiHienTai = cauHoi; $('cHoiVi').textContent = cauHoi.vi || ''; $('cHoiGoc').textContent = cauHoi.src; }
       else if (kieu === 'tra_loi') { hoiHienTai = null; $('cHoiVi').textContent = '(thầy bấm Gợi ý trả lời)'; $('cHoiGoc').textContent = ''; }
-      $('cEn').textContent = '… đang soạn'; $('cVi').textContent = ''; $('cLuuY').classList.add('an'); $('c').classList.add('mo');
+      $('cEn').textContent = '… đang soạn'; $('cVi').textContent = ''; $('cKhac').innerHTML = ''; $('cLuuY').classList.add('an'); $('c').classList.add('mo');
     }
-    var than = JSON.stringify({ kieu: kieu, goi: doc('tlh1_goi'), cauTruoc: (kieu === 'ngan' || kieu === 'trang_trong') ? cauTraLoi : '',
+    var than = JSON.stringify({ kieu: kieu, goi: doc('tlh1_goi'), cauTruoc: (kieu === 'ngan' || kieu === 'trang_trong') ? cauTraLoi : '', daGoiY: daGoiY.slice(-4),
       ngucanh: buoi.dong.slice(-20).map(function (d) { return { ai: d.ai, src: d.src, vi: d.vi }; }) });
     goi('/goiy', than, 'text/plain').then(function (r) {
       dangGoiY = false;
       if (r.loi) { ghi('Gợi ý lỗi: ' + r.loi); if (laC) $('cEn').textContent = 'Lỗi: ' + r.loi; return; }
       congTien(r.token);
       var doLuong = (r.kieu === 'ky' ? 'Opus' : 'Sonnet') + ' ' + r.ms + ' ms · $' + (r.token ? r.token.usd.toFixed(4) : '?') + (r.token && r.token.doc ? ' · đệm ' + r.token.doc : '');
+      daGoiY.push(r.en); if (daGoiY.length > 8) daGoiY.shift();
       if (laC) {
         cauTraLoi = r.en; $('cEn').textContent = r.en; $('cVi').textContent = r.vi; $('cDo').textContent = doLuong;
         if (r.luuY) { $('cLuuY').textContent = 'Lưu ý: ' + r.luuY; $('cLuuY').classList.remove('an'); }
+        // Phương án khác hướng: chạm để đưa lên khung chữ to.
+        $('cKhac').innerHTML = '';
+        (r.khac || []).forEach(function (k) {
+          var b = document.createElement('div'); b.className = 'sug';
+          var t = document.createElement('b'); t.textContent = k.en;
+          var n = document.createElement('small'); n.textContent = (k.nhan ? k.nhan + ' · ' : '') + k.vi;
+          b.appendChild(t); b.appendChild(n);
+          b.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var cu = { en: $('cEn').textContent, vi: $('cVi').textContent };
+            $('cEn').textContent = k.en; $('cVi').textContent = k.vi; cauTraLoi = k.en;
+            k.en = cu.en; k.vi = cu.vi; k.nhan = 'Phương án trước'; t.textContent = k.en; n.textContent = k.nhan + ' · ' + k.vi;
+          });
+          $('cKhac').appendChild(b);
+        });
       }
       $('sheetTieuDe').textContent = laC ? 'Câu trả lời vừa gợi ý' : 'Gợi ý (đối tác đang trình bày)';
       $('sugEn').textContent = '"' + r.en + '"'; $('sugVi').textContent = r.vi;
