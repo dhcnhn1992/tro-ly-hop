@@ -30,7 +30,7 @@
 </style>
 </head>
 <body>
-  <h1>Thử trợ lý họp · Bước 0 (lần 2)</h1>
+  <h1>Thử trợ lý họp · Bước 0 (lần 2.1)</h1>
   <div class="muted">Trang đặt ngoài Apps Script để iPhone cho dùng micro. Dịch qua máy chủ Apps Script của thầy.</div>
 
   <details id="caidat">
@@ -53,7 +53,7 @@
   </div>
   <div class="row">
     <button id="nut" class="chinh" type="button">🎙 Bắt đầu nghe</button>
-    <button id="thumic" type="button">Thử quyền micro</button>
+    <button id="thumic" type="button">Thử quyền micro (không bấm khi đang nghe)</button>
     <button id="thudich" type="button">Thử dịch 1 câu</button>
   </div>
   <div>Trạng thái: <span id="trangthai">chưa nghe</span></div>
@@ -125,20 +125,47 @@
     });
   }
 
+  // iPhone Safari (thử 05/12): chữ tạm hiện nhưng không bao giờ có kết quả "final".
+  // Nên tự cắt câu: im lặng IM_LANG ms, hoặc phần chưa gửi dài quá DAI_TOI_DA ký tự, hoặc khi phiên nghe kết thúc.
+  var IM_LANG = 1200, DAI_TOI_DA = 160;
+  var toanBo = '', daGuiDen = 0, henGio = null, soKetQua = 0, soFinal = 0;
+
+  function guiPhanMoi(lyDo) {
+    if (henGio) { clearTimeout(henGio); henGio = null; }
+    var cau = toanBo.slice(daGuiDen).trim();
+    daGuiDen = toanBo.length;
+    tam.textContent = '';
+    if (cau) { ghi('cắt câu (' + lyDo + '): ' + cau.length + ' ký tự'); themDong(cau); }
+  }
+
   function taoRec() {
     var r = new SR();
     r.lang = $('ngonngu').value;
     r.continuous = true;
     r.interimResults = true;
+    toanBo = ''; daGuiDen = 0; soKetQua = 0;
     r.onstart = function () { dat('đang nghe (' + r.lang + ')', 'ok'); ghi('onstart ' + r.lang); };
+    r.onaudiostart = function () { ghi('có âm thanh vào (audiostart)'); };
+    r.onsoundstart = function () { ghi('nghe thấy tiếng (soundstart)'); };
+    r.onspeechstart = function () { ghi('nhận ra lời nói (speechstart)'); };
+    r.onspeechend = function () { ghi('hết lời nói (speechend)'); };
     r.onresult = function (e) {
-      var tamThoi = '';
-      for (var i = e.resultIndex; i < e.results.length; i++) {
-        var kq = e.results[i];
-        if (kq.isFinal) { var s = kq[0].transcript.trim(); if (s) themDong(s); }
-        else tamThoi += kq[0].transcript;
+      soKetQua++;
+      var s = '', coFinal = false;
+      for (var i = 0; i < e.results.length; i++) {
+        s += e.results[i][0].transcript;
+        if (e.results[i].isFinal) coFinal = true;
       }
-      tam.textContent = tamThoi;
+      if (coFinal) soFinal++;
+      if (soKetQua === 1) ghi('kết quả đầu tiên: "' + s.slice(0, 40) + '"');
+      // Máy sửa lại chữ đã gửi (chuỗi ngắn đi) thì coi như câu mới.
+      if (s.length < daGuiDen) daGuiDen = 0;
+      toanBo = s;
+      tam.textContent = toanBo.slice(daGuiDen);
+      if (coFinal) { guiPhanMoi('final'); return; }
+      if (toanBo.length - daGuiDen > DAI_TOI_DA) { guiPhanMoi('dài'); return; }
+      if (henGio) clearTimeout(henGio);
+      henGio = setTimeout(function () { guiPhanMoi('im lặng'); }, IM_LANG);
     };
     r.onerror = function (e) {
       ghi('onerror: ' + e.error + (e.message ? ' – ' + e.message : ''));
@@ -149,12 +176,16 @@
       }
     };
     r.onend = function () {
-      ghi('onend');
-      tam.textContent = '';
+      ghi('onend · ' + soKetQua + ' lần có chữ, ' + soFinal + ' lần final');
+      guiPhanMoi('hết phiên nghe');
       if (dangNghe) {
         soLanNgheLai++;
         ghi('tự nghe lại lần ' + soLanNgheLai);
-        try { rec = taoRec(); rec.start(); } catch (x) { ghi('nghe lại lỗi: ' + x.message); dat('dừng (không tự nghe lại được)', 'warn'); }
+        // Chờ 300 ms để iPhone nhả micro, tránh vòng bật-tắt liên tục.
+        setTimeout(function () {
+          if (!dangNghe) return;
+          try { rec = taoRec(); rec.start(); } catch (x) { ghi('nghe lại lỗi: ' + x.message); dat('dừng (không tự nghe lại được)', 'warn'); }
+        }, 300);
       } else { dat('đã dừng'); }
     };
     return r;
