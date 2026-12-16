@@ -135,7 +135,7 @@
 <script>
 (function () {
   'use strict';
-  var BAN = '2.0.7';
+  var BAN = '2.0.8';
   var $ = function (id) { return document.getElementById(id); };
   function doc(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function viet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); return true; } catch (e) { return false; } }
@@ -259,14 +259,24 @@
   /* ---------- Hồ sơ buổi họp ---------- */
   function tenGon(t) { var m = t.match(/^TRO-LY-HOP_GOI_(\d{4})(\d\d)(\d\d)_(.+)\.md$/); return m ? m[4].replace(/[_-]+/g, ' ') + ' · ' + m[3] + '/' + m[2] : t; }
   function themGoi(t) { if (!Array.prototype.some.call($('goi').options, function (o) { return o.value === t; })) { var o = tao('option', '', tenGon(t)); o.value = t; $('goi').appendChild(o); } }
-  function napDanhSach() {
-    var dang = doc('tl2_goi_ten'); if (dang) { themGoi(dang); $('goi').value = dang; }
+  /* 2.0.8: "Họp chung" nạp ngầm gói chung (giới thiệu HaUI, 7 Trường/Khoa, dự án, đối tác, cơ cấu Ban; dựng từ Drive), không hiện thành mục riêng */
+  var GOI_CHUNG = 'TRO-LY-HOP_GOI_Hop-chung.md';
+  function napChung() {
     if (!doc('tlh_url')) return;
-    kho({ viec: 'ds_goi' }).then(function (r) { if (r.loi) { nk('Danh sách hồ sơ: ' + r.loi); return; } r.goi.forEach(themGoi); nk('Có ' + r.goi.length + ' gói hồ sơ trên Drive.'); });
+    kho({ viec: 'doc_goi', ten: GOI_CHUNG }).then(function (r) {
+      if ($('goi').value) return; // đã chọn gói riêng trong lúc chờ
+      if (r.loi) { nk('Gói Họp chung: ' + r.loi); return; }
+      viet('tl2_goi', r.noiDung); nk('Đã nạp gói Họp chung (' + Math.round(r.noiDung.length / 1000) + ' nghìn ký tự).');
+    });
+  }
+  function napDanhSach() {
+    var dang = doc('tl2_goi_ten'); if (dang) { themGoi(dang); $('goi').value = dang; } else napChung();
+    if (!doc('tlh_url')) return;
+    kho({ viec: 'ds_goi' }).then(function (r) { if (r.loi) { nk('Danh sách hồ sơ: ' + r.loi); return; } var ds = r.goi.filter(function (t) { return t !== GOI_CHUNG; }); ds.forEach(themGoi); nk('Có ' + ds.length + ' gói hồ sơ riêng trên Drive.'); });
   }
   $('goi').onchange = function () {
     var t = this.value;
-    if (!t) { viet('tl2_goi_ten', ''); viet('tl2_goi', ''); bao(''); return; }
+    if (!t) { viet('tl2_goi_ten', ''); viet('tl2_goi', ''); bao(''); napChung(); return; }
     bao('Đang nạp hồ sơ ' + tenGon(t) + '…');
     kho({ viec: 'doc_goi', ten: t }).then(function (r) {
       if ($('goi').value !== t) return;
