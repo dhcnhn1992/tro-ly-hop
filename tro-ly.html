@@ -12,6 +12,10 @@
 <style>
   :root { --bg:#0f1720; --card:#18232f; --cot:#141e29; --chip:#24364a; --ink:#eef3f8; --muted:#9fb0c0; --line:#2a3949;
     --vi:#cfe3ff; --ok:#5cc28c; --bad:#ff7b72; --warn:#f3c37a; --warnbg:#33280f; --btn:#2f6fb3; --co:17px; }
+  /* 2.0.6: giao diện sáng, bật/tắt bằng nút ☀/🌙 trên đầu trang (đổi được cả lúc đang họp) */
+  :root.sang { --bg:#f6f8fb; --card:#ffffff; --cot:#eef2f7; --chip:#dde7f2; --ink:#14202c; --muted:#556575; --line:#d3dce6;
+    --vi:#0d3c7a; --ok:#1f8a52; --bad:#c0392b; --warn:#7a4f00; --warnbg:#fff1cc; --btn:#2f6fb3; }
+  :root.sang .chinh, :root.sang .dung { color:#fff; }
   * { box-sizing:border-box; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); }
   body { font:var(--co)/1.45 -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; height:100dvh; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto auto minmax(0,1fr);
@@ -85,6 +89,7 @@
     <button class="nut chinh" id="nut" type="button">Bắt đầu</button>
     <select id="goi" aria-label="Hồ sơ buổi họp"><option value="">Không dùng hồ sơ riêng</option></select>
     <span id="trang" role="status">Chưa nghe</span>
+    <button class="nut" id="doiNen" type="button" aria-label="Đổi giao diện sáng hoặc tối">☀</button>
     <button class="nut" id="moCai" type="button">Cài đặt</button>
   </header>
   <div id="dem" aria-label="Thời gian và chi phí"><span id="demGio">⏱ <b>00:00</b></span><span id="demTien">Buổi này <b>0 đ</b></span><span id="demSoniox"></span><span id="demClaude"></span><span id="demMan"></span></div>
@@ -130,7 +135,7 @@
 <script>
 (function () {
   'use strict';
-  var BAN = '2.0.5';
+  var BAN = '2.0.6';
   var $ = function (id) { return document.getElementById(id); };
   function doc(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function viet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); return true; } catch (e) { return false; } }
@@ -585,6 +590,13 @@
   function thaKeo() { if (!keo) return; if (!keo.xa) doiNhanh(); else viet('tl2_ti', String(tiLe)); keo = null; }
   chia.addEventListener('pointerup', thaKeo); chia.addEventListener('pointercancel', function () { if (keo && keo.xa) viet('tl2_ti', String(tiLe)); keo = null; });
   chia.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); doiNhanh(); } });
+
+  function datNen(sang) {
+    document.documentElement.classList.toggle('sang', sang); $('doiNen').textContent = sang ? '🌙' : '☀';
+    var m = document.querySelector('meta[name=theme-color]'); if (m) m.content = sang ? '#f6f8fb' : '#0f1720';
+  }
+  datNen(doc('tl2_giao_dien') === 'sang');
+  $('doiNen').onclick = function () { var s = !document.documentElement.classList.contains('sang'); viet('tl2_giao_dien', s ? 'sang' : ''); datNen(s); };
 
   napCai(); napDu(); veDem(); veHet(); napDanhSach(); dayAm(); dongBo(); nk('Trợ lý họp ' + BAN + ' · ghi âm ' + (KIEU || 'không hỗ trợ'));
   if (!coMayChu()) bao('Lần đầu dùng: mở Cài đặt, nhập link và mã rồi bấm Lưu và kiểm.');
