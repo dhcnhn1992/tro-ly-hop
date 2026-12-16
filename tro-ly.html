@@ -31,6 +31,8 @@
   #trang { font-size:.8rem; color:var(--muted); white-space:nowrap; }
   #trang.nghe { color:var(--ok); font-weight:600; }
   #bao { background:var(--warnbg); color:var(--warn); padding:8px 14px; font-size:.9rem; }
+  /* 2.0.5: gán hàng cố định; #bao ẩn (display:none) không còn làm main rơi vào hàng auto (lỗi khoảng trống dưới đáy iPhone 16/12) */
+  body > header { grid-row:1; } #dem { grid-row:2; } #bao { grid-row:3; } body > main { grid-row:4; }
   #dem { display:flex; flex-wrap:wrap; gap:4px 14px; padding:5px 12px; font-size:.82rem; color:var(--muted); border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
   #dem b { color:var(--ink); font-weight:600; }
   #dem .canh { color:var(--warn); font-weight:600; }
@@ -128,7 +130,7 @@
 <script>
 (function () {
   'use strict';
-  var BAN = '2.0.4';
+  var BAN = '2.0.5';
   var $ = function (id) { return document.getElementById(id); };
   function doc(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function viet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); return true; } catch (e) { return false; } }
