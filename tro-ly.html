@@ -95,8 +95,7 @@
     <div id="chia" role="separator" tabindex="0" aria-label="Kéo hoặc chạm để đổi cỡ phần lời nói và phần nhắc bài"></div>
     <section id="nhac" aria-label="Nhắc bài">
       <div class="hang">
-        <button class="nut chinh" type="button" data-viec="tra_loi">Nhắc tôi</button>
-        <button class="nut" type="button" data-viec="ngan">Ngắn hơn</button>
+        <button class="nut chinh" type="button" data-viec="tra_loi">Gợi ý trao đổi - phản hồi</button>
       </div>
       <div class="rong" id="rongNhac">Khi có người hỏi, câu nên trả lời tự hiện ở đây bằng tiếng Anh kèm nghĩa tiếng Việt.</div>
       <div id="the"></div>
@@ -129,7 +128,7 @@
 <script>
 (function () {
   'use strict';
-  var BAN = '2.0.3';
+  var BAN = '2.0.4';
   var $ = function (id) { return document.getElementById(id); };
   function doc(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function viet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); return true; } catch (e) { return false; } }
