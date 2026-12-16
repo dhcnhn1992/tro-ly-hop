@@ -123,7 +123,7 @@
 <script>
 (function () {
   'use strict';
-  var BAN = '2.0.1';
+  var BAN = '2.0.2';
   var $ = function (id) { return document.getElementById(id); };
   function doc(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function viet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); return true; } catch (e) { return false; } }
@@ -141,14 +141,32 @@
   function quaTran() { return tien() >= parseFloat($('tran').value); }
 
   /* ---------- Đồng hồ buổi họp, chi phí, số dư ước (2.0.1) ----------
-     Không có API số dư dùng chung khóa dự án: thầy nhập số dư sau mỗi lần nạp, máy này tự trừ phần đã dùng.
-     Mỗi máy (iPhone, iPad) đếm riêng phần nó dùng. */
+     Không có API số dư dùng chung khóa dự án: thầy nhập số dư sau mỗi lần nạp, app tự trừ phần đã dùng.
+     Số dư dùng chung mọi máy (iPhone, iPad, khác tài khoản Apple): lưu ở kho Drive (Apps Script, thuộc tính SO_DU).
+     tieuS, tieuC = phần máy này đã dùng mà CHƯA gửi lên kho; gửi mỗi 60 giây khi nghe, khi Dừng, khi rời trang. */
   var TY_GIA = 27000, GIA_NGHE = 0.18, NGUONG_S = 1, NGUONG_C = 5;
-  var tieuS = parseFloat(doc('tl2_tieu_s')) || 0, tieuC = parseFloat(doc('tl2_tieu_c')) || 0, daCanh = {};
+  var tieuS = parseFloat(doc('tl2_cho_s')) || 0, tieuC = parseFloat(doc('tl2_cho_c')) || 0, daCanh = {}, dangDongBo = false;
+  var chung = {}; try { chung = JSON.parse(doc('tl2_sodu') || '{}'); } catch (e) {}
+  function soDu(k, tk) { return chung[k] == null ? null : chung[k] - (chung[tk] || 0); }
+  function dongBo() {
+    if (dangDongBo || !doc('tlh_url') || !doc('tlh_ma')) return Promise.resolve();
+    var a = tieuS, b = tieuC; dangDongBo = true;
+    return kho(a || b ? { viec: 'so_du_cong', tieuS: a, tieuC: b } : { viec: 'so_du_doc' }).then(function (r) {
+      dangDongBo = false; if (r.loi || !r.soDu) { if (r.loi) nk('Số dư chung: ' + r.loi); return; }
+      if (a || b) { tieuS = Math.max(0, tieuS - a); tieuC = Math.max(0, tieuC - b); viet('tl2_cho_s', String(tieuS)); viet('tl2_cho_c', String(tieuC)); }
+      chung = r.soDu; viet('tl2_sodu', JSON.stringify(chung));
+      // Chuyển số dư đã nhập riêng trên máy này (bản 2.0.1 đầu) lên kho nếu kho chưa có.
+      var cuS = doc('tl2_du_s'), cuC = doc('tl2_du_c'), dua = {};
+      if (chung.s == null && cuS) dua.s = cuS; if (chung.c == null && cuC) dua.c = cuC;
+      viet('tl2_du_s', ''); viet('tl2_du_c', '');
+      if (dua.s || dua.c) { dua.viec = 'so_du_dat'; kho(dua).then(function (x) { if (x.soDu) { chung = x.soDu; viet('tl2_sodu', JSON.stringify(chung)); napDu(); veDem(); } }); }
+      napDu(); veDem();
+    });
+  }
   function vnd(usd) { return '$' + usd.toFixed(2) + ' · ' + Math.round(usd * TY_GIA).toLocaleString('vi-VN') + ' đ'; }
   function dongHo(ms) { var g = Math.floor(ms / 1000), h = Math.floor(g / 3600), m = Math.floor(g % 3600 / 60), s = g % 60; function d(x) { return (x < 10 ? '0' : '') + x; } return (h ? h + ':' : '') + d(m) + ':' + d(s); }
-  function conS() { var d = parseFloat(doc('tl2_du_s')); return isNaN(d) ? null : d - tieuS; }
-  function conC() { var d = parseFloat(doc('tl2_du_c')); return isNaN(d) ? null : d - tieuC; }
+  function conS() { var d = soDu('s', 'tieuS'); return d == null ? null : d - tieuS; }
+  function conC() { var d = soDu('c', 'tieuC'); return d == null ? null : d - tieuC; }
   function veDem() {
     $('demGio').innerHTML = '⏱ <b>' + (buoi.t0 ? dongHo((dangNghe || !buoi.t1 ? Date.now() : buoi.t1) - buoi.t0) : '00:00') + '</b>';
     $('demTien').innerHTML = 'Buổi này <b>' + vnd(tien()) + '</b>';
@@ -163,13 +181,26 @@
     if (dangNghe && c != null && c < NGUONG_C && !daCanh.c) { daCanh.c = 1; bao('Số dư Claude API còn dưới $' + NGUONG_C + ': nhắc bài có thể dừng. Nạp thêm ở console.anthropic.com.'); }
   }
   function napDu() {
-    $('duS').value = doc('tl2_du_s'); $('duC').value = doc('tl2_du_c');
-    var t = doc('tl2_du_ngay'); $('duGhi').textContent = t ? 'Nhập lần cuối: ' + t + '. Máy này đã dùng từ đó: Soniox ' + vnd(tieuS) + ', Claude ' + vnd(tieuC) + '.' : '';
+    if (document.activeElement !== $('duS')) $('duS').value = chung.s == null ? '' : chung.s;
+    if (document.activeElement !== $('duC')) $('duC').value = chung.c == null ? '' : chung.c;
+    var g = [];
+    if (chung.ngayS) g.push('Soniox nhập ' + chung.ngayS + ', mọi máy đã dùng ' + vnd((chung.tieuS || 0) + tieuS));
+    if (chung.ngayC) g.push('Claude nhập ' + chung.ngayC + ', mọi máy đã dùng ' + vnd((chung.tieuC || 0) + tieuC));
+    $('duGhi').textContent = 'Số dư dùng chung cho mọi máy (lưu trên Drive). ' + g.join('. ') + (g.length ? '.' : '');
   }
-  function datDu(o, k, kt) { var v = $(o).value.trim(); viet(k, v === '' ? '' : String(parseFloat(v))); viet(kt, '0'); if (k === 'tl2_du_s') { tieuS = 0; daCanh.s = 0; } else { tieuC = 0; daCanh.c = 0; } viet('tl2_du_ngay', new Date().toLocaleString('vi')); napDu(); veDem(); }
-  $('duS').onchange = function () { datDu('duS', 'tl2_du_s', 'tl2_tieu_s'); };
-  $('duC').onchange = function () { datDu('duC', 'tl2_du_c', 'tl2_tieu_c'); };
-  setInterval(function () { veDem(); if (dangNghe) { viet('tl2_tieu_s', String(tieuS)); viet('tl2_tieu_c', String(tieuC)); } }, 1000);
+  function datDu(o, k) {
+    var v = $(o).value.trim(), than = { viec: 'so_du_dat' }; than[k] = v;
+    $('duGhi').textContent = 'Đang lưu số dư lên Drive…';
+    kho(than).then(function (r) {
+      if (r.loi || !r.soDu) { $('duGhi').textContent = 'Chưa lưu được số dư: ' + (r.loi || 'kho Drive chưa có bản mới'); return; }
+      if (k === 's') { tieuS = 0; daCanh.s = 0; viet('tl2_cho_s', '0'); } else { tieuC = 0; daCanh.c = 0; viet('tl2_cho_c', '0'); }
+      chung = r.soDu; viet('tl2_sodu', JSON.stringify(chung)); napDu(); veDem();
+    });
+  }
+  $('duS').onchange = function () { datDu('duS', 's'); };
+  $('duC').onchange = function () { datDu('duC', 'c'); };
+  var demGiay = 0;
+  setInterval(function () { veDem(); if (dangNghe) { viet('tl2_cho_s', String(tieuS)); viet('tl2_cho_c', String(tieuC)); if (++demGiay % 60 === 0) dongBo(); } }, 1000);
 
   /* ---------- Cài đặt: dùng lại link, mã đã nhớ từ bản 1.0.1 ---------- */
   function napCai() { $('url').value = doc('tlh1_url'); $('ma').value = doc('tlh1_ma'); $('urlDrive').value = doc('tlh_url'); $('maDrive').value = doc('tlh_ma');
@@ -177,7 +208,7 @@
   $('ghiAm').onchange = function () { viet('tl2_ghiam', this.checked ? '1' : '0'); };
   $('tuNhac').onchange = function () { viet('tl2_tunhac', this.checked ? '1' : '0'); };
   $('tran').onchange = function () { viet('tl2_tran', this.value); };
-  $('moCai').onclick = function () { $('ketNoi').open = !coMayChu(); napDu(); $('hopCai').showModal(); };
+  $('moCai').onclick = function () { $('ketNoi').open = !coMayChu(); napDu(); dongBo(); $('hopCai').showModal(); };
   $('dongCai').onclick = function () { $('hopCai').close(); };
   $('luuCai').onclick = function () {
     viet('tlh1_url', $('url').value.trim()); viet('tlh1_ma', $('ma').value); viet('tlh_url', $('urlDrive').value.trim()); viet('tlh_ma', $('maDrive').value);
@@ -350,7 +381,7 @@
     function dongTin(l) { if (!l.trim()) return; var o; try { o = JSON.parse(l); } catch (e) { return; }
       if (o.t) { chu += o.t; vePhuongAn(than, chu); }
       if (o.loi) { than.appendChild(tao('div', 'ghichu', 'Chưa nhắc được: ' + o.loi)); nk('Nhắc lỗi: ' + o.loi); }
-      if (o.xong) { var u = o.token && o.token.usd || 0; buoi.usd += u; tieuC += u; viet('tl2_tieu_c', String(tieuC)); luuBuoi(); var p = tach(chu); if (p.pa[0]) { cauTot = p.pa[0].en; daNhac.push(cauTot); daNhac = daNhac.slice(-6); } if (!cau) the.firstChild.textContent = 'Theo yêu cầu · ' + gio(); nk('Nhắc ' + viec + ' ' + o.ms + ' ms · $' + (o.token ? o.token.usd.toFixed(4) : '?')); } }
+      if (o.xong) { var u = o.token && o.token.usd || 0; buoi.usd += u; tieuC += u; viet('tl2_cho_c', String(tieuC)); luuBuoi(); var p = tach(chu); if (p.pa[0]) { cauTot = p.pa[0].en; daNhac.push(cauTot); daNhac = daNhac.slice(-6); } if (!cau) the.firstChild.textContent = 'Theo yêu cầu · ' + gio(); nk('Nhắc ' + viec + ' ' + o.ms + ' ms · $' + (o.token ? o.token.usd.toFixed(4) : '?')); } }
     fetch(goc() + '/nhac', { method: 'POST', signal: dk.signal, headers: { 'X-Ma': doc('tlh1_ma'), 'Content-Type': 'text/plain' },
       body: JSON.stringify({ viec: viec, goi: doc('tl2_goi'), cauTruoc: viec === 'ngan' ? cauTot : '', cau: cau && cau.hoi ? cau.src : '', daNhac: daNhac.slice(-4), dong: buoi.dong.concat(hienMo).slice(-30).map(function (d) { return { ai: tenVai(d.k), src: d.src, vi: d.vi }; }) }) })
       .then(function (r) {
@@ -500,7 +531,7 @@
     }).catch(function (e) { $('nut').disabled = false; $('trang').textContent = 'Chưa nghe'; if (dangNghe) dung(); bao(e.name === 'NotAllowedError' ? 'Trang chưa được dùng micro. Bấm aA ở thanh địa chỉ Safari, chọn Cài đặt trang web, cho phép Micro.' : 'Không mở được micro: ' + e.message); });
   }
   function dung() {
-    dangNghe = false; clearTimeout(henNoi); clearTimeout(henAm); clearInterval(nhip); buoi.t1 = Date.now(); viet('tl2_tieu_s', String(tieuS)); viet('tl2_tieu_c', String(tieuC));
+    dangNghe = false; clearTimeout(henNoi); clearTimeout(henAm); clearInterval(nhip); buoi.t1 = Date.now(); viet('tl2_cho_s', String(tieuS)); viet('tl2_cho_c', String(tieuC)); setTimeout(dongBo, 1500);
     if (may && may.state === 'recording') may.stop(); may = null;
     var w = ws, a = actx, l = luong; actx = null; luong = null;
     if (nut) { try { nut.disconnect(); } catch (e) {} nut = null; }
@@ -513,11 +544,11 @@
   $('nut').onclick = function () { dangNghe ? dung() : batDau(); };
   document.addEventListener('visibilitychange', function () {
     if (!dangNghe) return;
-    if (document.visibilityState === 'hidden') { luuBuoi(); nk('Trang bị ẩn.'); }
+    if (document.visibilityState === 'hidden') { luuBuoi(); dongBo(); nk('Trang bị ẩn.'); }
     else { if (!khoaMan) giuMan(); if (actx && actx.state !== 'running') { actx.resume().catch(function () {}); bao('Vừa rời trang nên có thể sót lời. Giữ trang này mở khi họp.'); } }
   });
 
-  napCai(); napDu(); veDem(); veHet(); napDanhSach(); dayAm(); nk('Trợ lý họp ' + BAN + ' · ghi âm ' + (KIEU || 'không hỗ trợ'));
+  napCai(); napDu(); veDem(); veHet(); napDanhSach(); dayAm(); dongBo(); nk('Trợ lý họp ' + BAN + ' · ghi âm ' + (KIEU || 'không hỗ trợ'));
   if (!coMayChu()) bao('Lần đầu dùng: mở Cài đặt, nhập link và mã rồi bấm Lưu và kiểm.');
 })();
 </script>
