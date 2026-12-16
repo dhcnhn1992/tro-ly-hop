@@ -87,7 +87,7 @@
 <body>
   <header class="dau">
     <button class="nut chinh" id="nut" type="button">Bắt đầu</button>
-    <select id="goi" aria-label="Hồ sơ buổi họp"><option value="">Không dùng hồ sơ riêng</option></select>
+    <select id="goi" aria-label="Hồ sơ buổi họp"><option value="">Họp chung</option></select>
     <span id="trang" role="status">Chưa nghe</span>
     <button class="nut" id="doiNen" type="button" aria-label="Đổi giao diện sáng hoặc tối">☀</button>
     <button class="nut" id="moCai" type="button">Cài đặt</button>
@@ -135,7 +135,7 @@
 <script>
 (function () {
   'use strict';
-  var BAN = '2.0.6';
+  var BAN = '2.0.7';
   var $ = function (id) { return document.getElementById(id); };
   function doc(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function viet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); return true; } catch (e) { return false; } }
@@ -543,14 +543,14 @@
   function giuMan() { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (k) { khoaMan = k; k.onrelease = function () { khoaMan = null; }; }).catch(function () {}); }
   function batDau() {
     if (!coMayChu()) { bao('Nhập link và mã máy chủ trong Cài đặt trước khi nghe.'); $('hopCai').showModal(); return; }
-    $('nut').disabled = true; $('trang').textContent = 'Đang mở micro';
+    $('nut').disabled = true; $('trang').textContent = 'Đang nghe…';
     navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } }).then(function (s) {
       luong = s; dangNghe = true; cho = []; mo = []; hienMo = []; hoiCuoi = { k: '', s: '' }; thuLai = 0;
       s.getAudioTracks()[0].onended = function () { if (dangNghe) { dung(); bao('Micro đã bị ngắt. Bấm Bắt đầu để nghe tiếp.'); } };
       if (!buoi.ma) { var d = new Date(); buoi.ma = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace(/\D/g, ''); }
       if (!buoi.t0) buoi.t0 = Date.now(); buoi.t1 = 0; luuBuoi();
       if (!navigator.wakeLock) bao('Máy này không giữ được màn hình sáng. Trong lúc họp: Cài đặt iPhone → Màn hình & Độ sáng → Tự động khóa → Không bao giờ.');
-      $('nut').disabled = false; $('nut').textContent = 'Dừng'; $('nut').classList.add('dung'); $('trang').textContent = 'Đang nối bộ nghe';
+      $('nut').disabled = false; $('nut').textContent = 'Dừng'; $('nut').classList.add('dung'); $('trang').textContent = 'Đang nghe…';
       giuMan(); return moAm().then(function () { ghiDoan(); return noi(); });
     }).catch(function (e) { $('nut').disabled = false; $('trang').textContent = 'Chưa nghe'; if (dangNghe) dung(); bao(e.name === 'NotAllowedError' ? 'Trang chưa được dùng micro. Bấm aA ở thanh địa chỉ Safari, chọn Cài đặt trang web, cho phép Micro.' : 'Không mở được micro: ' + e.message); });
   }
