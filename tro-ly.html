@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#0B1220">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -64,6 +64,11 @@
   #trang.nghe { color:var(--songchu); }
   #trang.nghe::before, .song::before { content:''; width:8px; height:8px; border-radius:50%; background:var(--song); flex:none; animation:nhip 1.6s ease-out infinite; }
   @keyframes nhip { 0% { box-shadow:0 0 0 0 rgba(255,204,78,.45); } 100% { box-shadow:0 0 0 8px rgba(255,204,78,0); } }
+  /* 2.1.0: vạch mức micro khi đang nghe; vàng khi tiếng quá nhỏ */
+  #muc { display:none; width:30px; height:6px; border-radius:3px; background:var(--line); overflow:hidden; }
+  #muc.nghe { display:inline-block; }
+  #muc i { display:block; height:100%; width:0; background:var(--ok); transition:width .25s; }
+  #muc.nho i { background:var(--warn); }
   #bao { background:var(--warnbg); color:var(--warn); padding:8px 16px; font-size:.86rem; }
   /* 2.0.5: gán hàng cố định; #bao ẩn không làm main rơi vào hàng auto */
   body > header { grid-row:1; } #dem { grid-row:2; } #bao { grid-row:3; } body > main { grid-row:4; }
@@ -85,6 +90,7 @@
     #chia::before { width:5px; height:44px; }
     #loi { padding:0 26px; }
     #nhac { padding:14px 22px 22px; }
+    #goi { font-size:16px; }
   }
   @media (min-width:1000px) { :root { --co:19px; } .hieu { display:flex; } .dau { gap:10px; padding:12px 20px 10px; } #dem { padding:4px 22px 10px; gap:4px 22px; } #loi { padding:0 30px; } }
 
@@ -168,7 +174,7 @@
     <button class="ib" id="doiNen" type="button" aria-label="Đổi giao diện sáng, tối" data-ta="doiNen"></button>
     <button class="ib" id="moCai" type="button" aria-label="Cài đặt" data-ta="caiDat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg></button>
   </header>
-  <div id="dem" aria-label="Thời gian và chi phí" data-ta="dem"><span id="trang" role="status">Chưa nghe</span><span id="demGio"><b>00:00</b></span><span id="demTien"></span><span id="demSoniox"></span><span id="demClaude"></span><span id="demMan"></span></div>
+  <div id="dem" aria-label="Thời gian và chi phí" data-ta="dem"><span id="trang" role="status">Chưa nghe</span><span id="muc" aria-hidden="true"><i></i></span><span id="demGio"><b>00:00</b></span><span id="demTien"></span><span id="demSoniox"></span><span id="demClaude"></span><span id="demMan"></span></div>
   <div id="bao" class="an" role="alert"></div>
   <main>
     <section id="loi" aria-label="Lời trong buổi họp" data-ta="vungLoi">
@@ -211,7 +217,7 @@
 <script>
 (function () {
   'use strict';
-  var BAN = '2.0.9';
+  var BAN = '2.1.0';
   var $ = function (id) { return document.getElementById(id); };
   function doc(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
 
@@ -297,6 +303,9 @@
     $('demClaude').className = c != null && c < NGUONG_C ? 'canh' : '';
     $('demMan').textContent = !dangNghe ? '' : t(khoaMan ? 'manSang' : 'manTat');
     $('demMan').className = !dangNghe ? '' : khoaMan ? 'ok' : 'canh';
+    var mm = $('muc'); mm.className = dangNghe ? 'nghe' + (mucAm < -58 ? ' nho' : '') : ''; mm.firstChild.style.width = Math.max(4, Math.min(100, (mucAm + 70) * 2.5)) + '%';
+    if (dangNghe && imGiay > 20 && !daCanh.im) { daCanh.im = 1; bao(BAO_IM); nk('Micro im quá 20 giây (mức ' + Math.round(mucAm) + ' dB).'); }
+    if (daCanh.im === 1 && imGiay === 0) { daCanh.im = 0; if ($('bao').textContent === BAO_IM) bao(''); }
     if (dangNghe && s != null && s < NGUONG_S && !daCanh.s) { daCanh.s = 1; bao('Số dư Soniox sắp hết: còn khoảng ' + Math.max(0, Math.floor(s / GIA_NGHE * 60)) + ' phút nghe. Nạp thêm ở console.soniox.com sau buổi họp.'); }
     if (dangNghe && c != null && c < NGUONG_C && !daCanh.c) { daCanh.c = 1; bao('Số dư Claude API còn dưới $' + NGUONG_C + ': nhắc bài có thể dừng. Nạp thêm ở console.anthropic.com.'); }
   }
@@ -590,8 +599,17 @@
     for (var i = 0; i < n; i++) { var a = Math.floor(i * ti), b = Math.max(a + 1, Math.floor((i + 1) * ti)), s = 0; for (var j = a; j < b && j < f.length; j++) s += f[j]; s /= (b - a); ra[i] = Math.max(-1, Math.min(1, s)) * 32767; }
     return ra.buffer;
   }
+  /* 2.1.0: đo mức micro (vạch cạnh "Đang nghe", cảnh báo khi im quá lâu). iPad: micro thô thu rất nhỏ (thử 16/12: -65 dB, iPhone -45 dB)
+     nên iPad bật xử lý giọng của hệ thống và tăng âm thêm bằng phần mềm, tối đa 8 lần; iPhone giữ nguyên như bản đã chạy tốt. */
+  var IPAD = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  var mucAm = -90, imGiay = 0, dinh = 0, heSo = 1;
+  var BAO_IM = 'Micro thu rất nhỏ, gần như không có tiếng, nên chưa chép được lời (vẫn tính tiền nghe). Kiểm tra: không che micro; tắt Phụ đề trực tiếp hoặc app khác đang dùng micro; đặt máy gần người nói. Vẫn vậy thì bấm Dừng.';
   function nhanAm(f) {
     if (!dangNghe) return;
+    var s = 0, pk = 0, i; for (i = 0; i < f.length; i++) { s += f[i] * f[i]; if (f[i] > pk) pk = f[i]; else if (-f[i] > pk) pk = -f[i]; }
+    var db = 20 * Math.log10(Math.sqrt(s / (f.length || 1)) + 1e-9); mucAm = mucAm * 0.7 + db * 0.3;
+    if (db < -62) imGiay += f.length / actx.sampleRate; else imGiay = 0;
+    if (IPAD) { dinh = Math.max(pk, dinh * 0.97); var can = Math.min(8, Math.max(1, 0.3 / Math.max(dinh, 1e-4))); heSo += (can - heSo) * 0.2; if (heSo > 1.01) for (i = 0; i < f.length; i++) f[i] *= heSo; }
     var p = sangPcm(f, actx.sampleRate), g = p.byteLength / 32000; buoi.giay += g; tieuS += g / 3600 * GIA_NGHE;
     if (san && ws.readyState === 1) ws.send(p); else { cho.push(p); if (cho.length > 300) cho.shift(); } // giữ tối đa 30 giây khi mất mạng
   }
@@ -694,9 +712,14 @@
   function batDau() {
     if (!coMayChu()) { bao('Nhập link và mã máy chủ trong Cài đặt trước khi nghe.'); $('hopCai').showModal(); return; }
     $('nut').disabled = true; trang('dangMo');
-    navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } }).then(function (s) {
-      luong = s; dangNghe = true; cho = []; mo = []; hienMo = []; hoiCuoi = { k: '', s: '' }; thuLai = 0;
-      s.getAudioTracks()[0].onended = function () { if (dangNghe) { dung(); bao('Micro đã bị ngắt. Bấm Bắt đầu để nghe tiếp.'); } };
+    var amThanh = IPAD ? { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } : { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true };
+    navigator.mediaDevices.getUserMedia({ audio: amThanh }).then(function (s) {
+      luong = s; dangNghe = true; cho = []; mo = []; hienMo = []; hoiCuoi = { k: '', s: '' }; thuLai = 0; mucAm = -90; imGiay = 0; dinh = 0; heSo = 1; daCanh.im = 0;
+      nk('Micro: ' + (IPAD ? 'iPad, xử lý giọng + tăng âm' : 'thường'));
+      var tr = s.getAudioTracks()[0];
+      tr.onended = function () { if (dangNghe) { dung(); bao('Micro đã bị ngắt. Bấm Bắt đầu để nghe tiếp.'); } };
+      tr.onmute = function () { if (dangNghe) { bao('Micro đang bị hệ thống tạm ngắt (Phụ đề trực tiếp, cuộc gọi hoặc app khác đang dùng micro). Lời lúc này không được chép.'); nk('Micro bị tạm ngắt.'); } };
+      tr.onunmute = function () { if (dangNghe) { bao(''); nk('Micro nghe lại.'); } };
       if (!buoi.ma) { var d = new Date(); buoi.ma = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace(/\D/g, ''); }
       if (!buoi.t0) buoi.t0 = Date.now(); buoi.t1 = 0; luuBuoi();
       if (!navigator.wakeLock) bao('Máy này không giữ được màn hình sáng. Trong lúc họp: Cài đặt iPhone → Màn hình & Độ sáng → Tự động khóa → Không bao giờ.');
