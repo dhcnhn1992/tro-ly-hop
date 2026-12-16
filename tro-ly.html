@@ -34,12 +34,17 @@
   #dem { display:flex; flex-wrap:wrap; gap:4px 14px; padding:5px 12px; font-size:.82rem; color:var(--muted); border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
   #dem b { color:var(--ink); font-weight:600; }
   #dem .canh { color:var(--warn); font-weight:600; }
-  main { display:grid; min-height:0; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1.15fr) minmax(0,1fr); }
+  main { display:grid; min-height:0; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1.15fr) auto minmax(0,1fr); }
+  #chia { touch-action:none; cursor:row-resize; height:18px; display:flex; align-items:center; justify-content:center; background:var(--cot); border-top:1px solid var(--line); -webkit-user-select:none; user-select:none; }
+  #chia::before { content:''; width:44px; height:5px; border-radius:3px; background:var(--muted); opacity:.6; }
+  #chia:active::before, #chia:focus-visible::before { background:var(--ink); opacity:1; }
   #loi, #nhac { min-height:0; overflow:auto; -webkit-overflow-scrolling:touch; padding:10px 14px; }
   #nhac { background:var(--cot); border-top:1px solid var(--line); }
   @media (min-width:700px) {
-    main { grid-template-rows:none; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); }
-    #nhac { border-top:0; border-left:1px solid var(--line); }
+    main { grid-template-rows:none; grid-template-columns:minmax(0,1.25fr) auto minmax(0,1fr); }
+    #nhac { border-top:0; }
+    #chia { cursor:col-resize; height:auto; width:18px; border-top:0; border-left:1px solid var(--line); }
+    #chia::before { width:5px; height:44px; }
   }
   @media (min-width:1000px) { :root { --co:20px; } }
   .cau { padding:0 0 10px; border-bottom:1px solid var(--line); }
@@ -87,6 +92,7 @@
       <div class="rong" id="rongLoi">Chọn hồ sơ buổi họp ở trên rồi bấm Bắt đầu. Lời mọi người nói hiện ở đây kèm nghĩa tiếng Việt. Chạm vào tên người nói để đánh dấu đó là thầy.</div>
       <div id="dong"></div><div id="tam"></div>
     </section>
+    <div id="chia" role="separator" tabindex="0" aria-label="Kéo hoặc chạm để đổi cỡ phần lời nói và phần nhắc bài"></div>
     <section id="nhac" aria-label="Nhắc bài">
       <div class="hang">
         <button class="nut chinh" type="button" data-viec="tra_loi">Nhắc tôi</button>
@@ -123,7 +129,7 @@
 <script>
 (function () {
   'use strict';
-  var BAN = '2.0.2';
+  var BAN = '2.0.3';
   var $ = function (id) { return document.getElementById(id); };
   function doc(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function viet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); return true; } catch (e) { return false; } }
@@ -209,7 +215,19 @@
   $('tuNhac').onchange = function () { viet('tl2_tunhac', this.checked ? '1' : '0'); };
   $('tran').onchange = function () { viet('tl2_tran', this.value); };
   $('moCai').onclick = function () { $('ketNoi').open = !coMayChu(); napDu(); dongBo(); $('hopCai').showModal(); };
-  $('dongCai').onclick = function () { $('hopCai').close(); };
+  /* 2.0.3: Đóng (bằng nút hoặc chạm ra ngoài bảng) đều lưu: ô đang gõ được ghi, link/mã đổi thì lưu và kiểm. */
+  function dongLuuCai() {
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    if ($('url').value.trim() !== doc('tlh1_url') || $('ma').value !== doc('tlh1_ma') || $('urlDrive').value.trim() !== doc('tlh_url') || $('maDrive').value !== doc('tlh_ma')) $('luuCai').click();
+    $('hopCai').close();
+  }
+  $('dongCai').onclick = dongLuuCai;
+  [$('hopCai'), $('hopNguoi')].forEach(function (h) {
+    h.addEventListener('click', function (e) {
+      var r = h.getBoundingClientRect();
+      if (e.target === h && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) { if (h.id === 'hopCai') dongLuuCai(); else h.close(); }
+    });
+  });
   $('luuCai').onclick = function () {
     viet('tlh1_url', $('url').value.trim()); viet('tlh1_ma', $('ma').value); viet('tlh_url', $('urlDrive').value.trim()); viet('tlh_ma', $('maDrive').value);
     mayChu('/kiem', {}).then(function (r) { nk(r.loi ? 'Máy chủ LỖI: ' + r.loi : 'Máy chủ ĐẠT · bản ' + r.phienBan + ' · bộ nghe ' + (r.coNghe ? 'CÓ' : 'THIẾU KHÓA') + ' · Claude ' + (r.coKhoa ? 'CÓ' : 'THIẾU KHÓA')); });
@@ -547,6 +565,25 @@
     if (document.visibilityState === 'hidden') { luuBuoi(); dongBo(); nk('Trang bị ẩn.'); }
     else { if (!khoaMan) giuMan(); if (actx && actx.state !== 'running') { actx.resume().catch(function () {}); bao('Vừa rời trang nên có thể sót lời. Giữ trang này mở khi họp.'); } }
   });
+
+  /* ---------- 2.0.3: thanh chia giữa lời nói và nhắc bài: kéo để đổi cỡ, chạm để đổi nhanh 50/50 → lời to → nhắc to ---------- */
+  var chia = $('chia'), khung = document.querySelector('main'), ngang = window.matchMedia('(min-width:700px)');
+  var tiLe = parseFloat(doc('tl2_ti')) || 0.53, keo = null;
+  function datTi(p) {
+    tiLe = Math.max(0.15, Math.min(0.85, p)); var t = 'minmax(0,' + tiLe.toFixed(3) + 'fr) auto minmax(0,' + (1 - tiLe).toFixed(3) + 'fr)';
+    if (ngang.matches) { khung.style.gridTemplateColumns = t; khung.style.gridTemplateRows = ''; } else { khung.style.gridTemplateRows = t; khung.style.gridTemplateColumns = ''; }
+  }
+  function doiNhanh() { var muc = [0.5, 0.75, 0.25], i = -1; muc.forEach(function (m, j) { if (Math.abs(m - tiLe) < 0.03) i = j; }); datTi(muc[(i + 1) % muc.length]); viet('tl2_ti', String(tiLe)); }
+  datTi(tiLe);
+  if (ngang.addEventListener) ngang.addEventListener('change', function () { datTi(tiLe); }); else if (ngang.addListener) ngang.addListener(function () { datTi(tiLe); });
+  chia.addEventListener('pointerdown', function (e) { keo = { x: e.clientX, y: e.clientY, p: tiLe, xa: false }; try { chia.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); });
+  chia.addEventListener('pointermove', function (e) {
+    if (!keo) return; var r = khung.getBoundingClientRect(), d = ngang.matches ? (e.clientX - keo.x) / r.width : (e.clientY - keo.y) / r.height;
+    if (Math.abs(d) > 0.02) keo.xa = true; if (keo.xa) datTi(keo.p + d);
+  });
+  function thaKeo() { if (!keo) return; if (!keo.xa) doiNhanh(); else viet('tl2_ti', String(tiLe)); keo = null; }
+  chia.addEventListener('pointerup', thaKeo); chia.addEventListener('pointercancel', function () { if (keo && keo.xa) viet('tl2_ti', String(tiLe)); keo = null; });
+  chia.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); doiNhanh(); } });
 
   napCai(); napDu(); veDem(); veHet(); napDanhSach(); dayAm(); dongBo(); nk('Trợ lý họp ' + BAN + ' · ghi âm ' + (KIEU || 'không hỗ trợ'));
   if (!coMayChu()) bao('Lần đầu dùng: mở Cài đặt, nhập link và mã rồi bấm Lưu và kiểm.');
